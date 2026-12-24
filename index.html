@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#0f766e">
 <meta name="description" content="Genera, descarga e imprime códigos de barras CODE 39, también sin conexión.">
 <link rel="manifest" href="./manifest.webmanifest">
@@ -11,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="CODE 39">
 <title>Generador CODE 39</title>
 <style>
-  :root{--bg:#eef2f4;--card:#fff;--ink:#10202b;--mute:#5d6f7b;--line:#d5dde2;--accent:#0f766e;--accent-ink:#fff;--danger:#b42318;--soft:#e3ebee}
+  :root{color-scheme:light dark;--bg:#eef2f4;--card:#fff;--ink:#10202b;--mute:#5d6f7b;--line:#d5dde2;--accent:#0f766e;--accent-ink:#fff;--danger:#b42318;--soft:#e3ebee}
   @media (prefers-color-scheme:dark){:root{--bg:#0e161b;--card:#16222a;--ink:#e8eff3;--mute:#8fa3b0;--line:#2a3a45;--accent:#2dd4bf;--accent-ink:#06201c;--danger:#f97066;--soft:#1f2e38}}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html{-webkit-text-size-adjust:100%}
@@ -32,7 +33,7 @@
   .top{display:flex;justify-content:space-between;align-items:center;gap:10px}
   .stack{display:grid;gap:12px}
   .sheet{background:#fff;border-radius:10px;padding:10px;min-height:150px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line)}
-  .sheet svg{width:100%;height:auto;display:block}
+  .sheet img{width:100%;height:auto;display:block}
   .sheet p{color:#6b7c88;margin:0;text-align:center;padding:0 10px}
   .btn{font:inherit;font-weight:650;font-size:1rem;min-height:48px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer}
   .btn:active:not(:disabled){transform:scale(.98)}
@@ -63,7 +64,7 @@
     #preview{border:0;padding:0}
     #preview .actions,#preview .stack,#preview .hint,#toast{display:none!important}
     .sheet{border:0}
-    .sheet svg{width:var(--print-w,80mm);max-width:100%}
+    .sheet img{width:var(--print-w,80mm);max-width:100%}
   }
 </style>
 </head>
@@ -140,22 +141,28 @@
   }
   toastAct.onclick=function(){if(undoFn)undoFn();undoFn=null;toast.classList.remove('show')};
 
-  // Código de barras: barra angosta = 2, ancha = 5, zona en blanco de 20
-  function svg(text){
-    var full='*'+text+'*',x=20,bars='',H=90;
+  // Código de barras: barra angosta = 2, ancha = 5, zona en blanco de 20.
+  // Se dibuja como imagen de píxeles, no SVG: el modo oscuro forzado de algunos
+  // navegadores recolorea los SVG y deja el código ilegible para el escáner.
+  function draw(text){
+    var full='*'+text+'*',x=20,bars=[],H=90;
     for(var i=0;i<full.length;i++){
-      var p=P[full[i]];if(!p)continue;
+      var p=P[full[i]];
       for(var j=0;j<9;j++){
         var w=p[j]==='w'?5:2;
-        if(j%2===0)bars+='<rect x="'+x+'" y="0" width="'+w+'" height="'+H+'"/>';
+        if(j%2===0)bars.push([x,w]);
         x+=w;
       }
       x+=2;
     }
-    var W=x-2+20,T=H+24;
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+T+'" width="'+W+'" height="'+T+'">'+
-      '<rect width="'+W+'" height="'+T+'" fill="#fff"/><g fill="#000">'+bars+'</g>'+
-      '<text x="'+W/2+'" y="'+(H+18)+'" text-anchor="middle" xml:space="preserve" font-family="monospace" font-size="16" font-weight="700" fill="#000">'+esc(text)+'</text></svg>';
+    var W=x-2+20,T=H+24,k=Math.max(1,Math.min(4,Math.floor(8000/W)));
+    var cv=document.createElement('canvas'),cx=cv.getContext('2d');
+    cv.width=W*k;cv.height=T*k;cx.scale(k,k);
+    cx.fillStyle='#fff';cx.fillRect(0,0,W,T);
+    cx.fillStyle='#000';
+    bars.forEach(function(b){cx.fillRect(b[0],0,b[1],H)});
+    cx.font='700 16px monospace';cx.textAlign='center';cx.fillText(text,W/2,H+18,W-8);
+    return {canvas:cv,units:W};
   }
 
   function norm(s){return s.toUpperCase().replace(/[^0-9A-Z\-. $\/+%]/g,'')}
@@ -183,26 +190,21 @@
     var c=current(),on=!!c;
     clr.classList.toggle('on',!!code.value);
     save.disabled=dl.disabled=share.disabled=pr.disabled=!on;
-    sheet.innerHTML=on?svg(c):'<p>Escribe un código para ver el código de barras</p>';
+    var units=0;
+    if(on){
+      var d=draw(c),img=new Image();
+      img.alt='Código de barras '+c;img.src=d.canvas.toDataURL('image/png');
+      units=d.units;sheet.replaceChildren(img);
+    }else sheet.innerHTML='<p>Escribe un código para ver el código de barras</p>';
     // Al imprimir, la barra angosta (2 unidades) mide al menos 0,25 mm
-    var mm=on?sheet.firstChild.viewBox.baseVal.width*0.125:0;
+    var mm=units*0.125;
     sheet.style.setProperty('--print-w',Math.max(80,mm)+'mm');
     longMsg.hidden=mm<=180;
   }
 
   function fileName(){return (name.value.trim()||current()||'codigo').replace(/[\\\/:*?"<>|]/g,'_')}
 
-  function toPNG(cb){
-    var s=svg(current()),img=new Image();
-    img.onload=function(){
-      var k=3,cv=document.createElement('canvas');
-      cv.width=img.width*k;cv.height=img.height*k;
-      var cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);
-      cx.drawImage(img,0,0,cv.width,cv.height);
-      cv.toBlob(cb,'image/png');
-    };
-    img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
-  }
+  function toPNG(cb){draw(current()).canvas.toBlob(cb,'image/png')}
 
   dl.onclick=function(){
     toPNG(function(b){
